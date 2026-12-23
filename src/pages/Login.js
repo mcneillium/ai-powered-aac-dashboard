@@ -12,10 +12,7 @@ import {
   Alert,
   Link
 } from '@mui/material';
-import { toast } from 'react-hot-toast';
-import { ref, get, set } from 'firebase/database';
-import { auth, db } from '../firebaseConfig';
-import { ROLES, DB_PATHS } from '../shared/schema';
+import { auth } from '../firebaseConfig';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -35,34 +32,14 @@ export default function Login() {
     setLoading(true);
     setError('');
     try {
-      const userCredential = await signIn(email, password);
-      const user = userCredential.user;
-
-      const roleSnap = await get(ref(db, `${DB_PATHS.USERS}/${user.uid}/role`));
-      let role = roleSnap.val();
-
-      if (!role) {
-        const usersSnap = await get(ref(db, DB_PATHS.USERS));
-        const isFirstUser = !usersSnap.exists() || !usersSnap.val();
-        role = isFirstUser ? ROLES.ADMIN : ROLES.CAREGIVER;
-
-        await set(ref(db, `${DB_PATHS.USERS}/${user.uid}`), {
-          email: user.email,
-          name: user.displayName || user.email,
-          role: role,
-          createdAt: Date.now()
-        });
-        toast.success(`Account set up as ${role}`);
-      }
-
-      toast.success('Logged in successfully');
-      navigate(role === ROLES.ADMIN ? '/admin' : '/caregiver', { replace: true });
+      await signIn(email.trim(), password);
+      navigate('/logs', { replace: true });
     } catch (err) {
       const msg = err.code === 'auth/invalid-credential'
         ? 'Invalid email or password.'
         : err.code === 'auth/too-many-requests'
         ? 'Too many attempts. Please try again later.'
-        : err.message;
+        : 'Could not sign in. Check your connection and try again.';
       setError(msg);
     } finally {
       setLoading(false);
@@ -78,12 +55,8 @@ export default function Login() {
     try {
       await sendPasswordResetEmail(auth, email);
       setResetSent(true);
-      toast.success('Password reset email sent!');
     } catch (err) {
-      const msg = err.code === 'auth/user-not-found'
-        ? 'No account found with this email.'
-        : 'Failed to send password reset email.';
-      setError(msg);
+      setError('Could not request a reset. Check your connection and try again.');
     }
   };
 
@@ -101,7 +74,7 @@ export default function Login() {
       <Paper
         elevation={0}
         sx={{
-          p: 5,
+          p: { xs: 2.5, sm: 5 },
           maxWidth: 420,
           width: '100%',
           borderRadius: 3,
@@ -110,21 +83,21 @@ export default function Login() {
         }}
       >
         <Box sx={{ textAlign: 'center', mb: 4 }}>
-          <Typography variant="h4" fontWeight={700} sx={{ color: 'primary.main', mb: 0.5 }}>
-            CommAI
+          <Typography component="h1" variant="h4" fontWeight={700} sx={{ color: 'primary.main', mb: 0.5 }}>
+            Voice
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Caregiver & admin dashboard
+            Activity dashboard
           </Typography>
         </Box>
 
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-        {resetSent && <Alert severity="success" sx={{ mb: 2 }}>Password reset email sent. Check your inbox.</Alert>}
+        {resetSent && <Alert severity="success" sx={{ mb: 2 }}>If your email is registered, check your inbox for a reset link.</Alert>}
 
         <Box component="form" onSubmit={handleLogin}>
           <TextField
             label="Email"
-            type="email"
+            type="email" autoComplete="username"
             fullWidth
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -133,7 +106,7 @@ export default function Login() {
           />
           <TextField
             label="Password"
-            type="password"
+            type="password" autoComplete="current-password"
             fullWidth
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -145,7 +118,7 @@ export default function Login() {
               type="button"
               variant="body2"
               onClick={handleForgotPassword}
-              sx={{ color: 'primary.main', fontSize: 13 }}
+              sx={{ color: 'primary.main', fontSize: 15, minHeight: 44 }}
             >
               Forgot password?
             </Link>
@@ -155,7 +128,7 @@ export default function Login() {
             variant="contained"
             fullWidth
             size="large"
-            disabled={loading}
+            disabled={loading} aria-label="Sign in"
             sx={{
               py: 1.5,
               textTransform: 'none',
@@ -167,19 +140,13 @@ export default function Login() {
           </Button>
         </Box>
 
-        <Box sx={{ mt: 3, textAlign: 'center' }}>
-          <Typography variant="body2" color="text.secondary">
-            Don't have an account?{' '}
-            <Link
-              component="button"
-              variant="body2"
-              onClick={() => navigate('/signup')}
-              sx={{ color: 'primary.main', fontWeight: 600 }}
-            >
-              Sign up
-            </Link>
-          </Typography>
-        </Box>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 3 }}>
+          Sign in with your existing Voice account to see your own app activity.
+          Your messages stay private.
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 2 }}>
+          <a href="/privacy.html">Privacy</a> · <a href="/delete-account.html">Delete account</a>
+        </Typography>
       </Paper>
     </Box>
   );

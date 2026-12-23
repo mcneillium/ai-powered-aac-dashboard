@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getDatabase } from 'firebase/database';
-import { getAuth } from 'firebase/auth';
+import { getDatabase, connectDatabaseEmulator } from 'firebase/database';
+import { getAuth, connectAuthEmulator } from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: process.env.REACT_APP_FIREBASE_API_KEY,
@@ -12,6 +12,20 @@ const firebaseConfig = {
   appId: process.env.REACT_APP_FIREBASE_APP_ID,
 };
 
+if (firebaseConfig.projectId?.startsWith('demo-') && (
+  firebaseConfig.projectId !== 'demo-voice-rules' || window.location.hostname !== '127.0.0.1'
+)) {
+  throw new Error('The local demo requires the loopback emulator host.');
+}
+
 const app = initializeApp(firebaseConfig);
 export const db = getDatabase(app);
 export const auth = getAuth(app);
+
+// The support pilot must never connect to a production project.
+export const supportEnabled = firebaseConfig.projectId === 'demo-voice-rules'
+  && window.location.hostname === '127.0.0.1';
+if (supportEnabled) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectDatabaseEmulator(db, '127.0.0.1', 9000);
+}

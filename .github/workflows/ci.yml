@@ -2,11 +2,7 @@ name: CI
 
 # Build and test the caregiver dashboard on every PR.
 #
-# No secrets and no deploy step. Firebase Hosting deployment stays a manual,
-# supervised action — and note that a `firebase deploy` from this repo currently
-# also replaces the "default" functions codebase, which would delete all five of
-# the mobile app's Cloud Functions including the log-retention job. See the app
-# repo's BACKLOG.md item B-5.
+# Hosting only. The mobile repository owns the shared backend.
 
 on:
   pull_request:
@@ -33,19 +29,16 @@ jobs:
 
       - run: npm ci
 
+      - run: node --test scripts/retirement.test.cjs
+
       - name: Tests
         env:
           CI: 'true'
-        run: npx craco test --watchAll=false --passWithNoTests
+        run: npx craco test --watchAll=false
 
       - name: Production build
         env:
-          # CRA promotes warnings to errors when CI is truthy. That is a useful
-          # gate in principle, but this tree has pre-existing warnings and
-          # failing the build on them would make the workflow red on arrival,
-          # which trains everyone to ignore it. Turn it on once the warnings
-          # are cleared.
-          CI: ''
+          CI: 'true'
           # Placeholders only. No real Firebase config is configured for this
           # workflow; the build is checking that it compiles, not that it runs.
           REACT_APP_FIREBASE_API_KEY: ci-placeholder

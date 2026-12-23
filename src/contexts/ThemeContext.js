@@ -8,7 +8,7 @@ function createAppTheme(mode) {
   return createTheme({
     palette: {
       mode,
-      primary: { main: '#4CAF50', dark: '#388E3C' },
+      primary: { main: mode === 'dark' ? '#85dec7' : '#006450', dark: '#004837' },
     },
   });
 }

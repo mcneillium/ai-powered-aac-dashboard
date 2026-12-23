@@ -4,7 +4,7 @@ import { useAuth } from './contexts/AuthContext';
 import { Box, CircularProgress } from '@mui/material';
 
 export default function PrivateRoute({ children, requiredRole }) {
-  const { currentUser, authReady, roleLoading, isAdmin } = useAuth();
+  const { currentUser, authReady } = useAuth();
 
   if (!authReady) {
     return (
@@ -18,17 +18,6 @@ export default function PrivateRoute({ children, requiredRole }) {
     return <Navigate to="/login" replace />;
   }
 
-  if (roleLoading) {
-    return (
-      <Box sx={{ height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <CircularProgress />
-      </Box>
-    );
-  }
-
-  if (requiredRole === 'admin' && !isAdmin) {
-    return <Navigate to="/access-denied" replace />;
-  }
-
-  return children;
+  if (requiredRole) return <Navigate to="/logs" replace />;
+  return <React.Fragment key={currentUser.uid}>{children}</React.Fragment>;
 }

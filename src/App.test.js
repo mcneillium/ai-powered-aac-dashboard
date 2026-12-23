@@ -31,9 +31,9 @@ jest.mock('firebase/functions', () => ({
 
 import App from './App';
 
-test('renders login page with CommAI heading', async () => {
+test('renders login page with Voice heading', async () => {
   render(<App />);
-  const heading = await screen.findByText('CommAI');
+  const heading = await screen.findByText('Voice');
   expect(heading).toBeInTheDocument();
 });
 
