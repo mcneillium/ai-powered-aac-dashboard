@@ -41,6 +41,8 @@
     "rimraf": "^5.0.5"
   },
   "overrides": {
-    "websocket-driver": "0.8.3"
+    "websocket-driver": "0.8.3",
+    "underscore": "1.13.9",
+    "@grpc/grpc-js": "1.14.7"
   }
 }
