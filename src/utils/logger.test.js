@@ -1,31 +1,42 @@
 import { logEvent } from './logger';
 import { push } from 'firebase/database';
+import { getAuth } from 'firebase/auth';
 
 jest.mock('../firebaseConfig', () => ({ db: {} }));
-jest.mock('firebase/auth', () => ({ getAuth: () => ({ currentUser: { uid: 'carer1' } }) }));
-jest.mock('firebase/database', () => ({ ref: (_db, path) => ({ path }), push: jest.fn(() => Promise.resolve()) }));
+jest.mock('firebase/auth', () => ({ getAuth: jest.fn() }));
+jest.mock('firebase/database', () => ({ ref: (_db, path) => ({ path }), push: jest.fn() }));
 
 describe('logEvent', () => {
-  beforeEach(() => { push.mockClear(); localStorage.clear(); });
+  beforeEach(() => {
+    push.mockReset();
+    localStorage.clear();
+    getAuth.mockReturnValue({ currentUser: { uid: 'carer1' } });
+  });
 
-  it("writes under the signed-in person's own userLogs/{uid}", async () => {
-    await logEvent('Viewed user', { targetUserId: 'u1' });
+  it('sends only self-owned fields allowed by the original rules', async () => {
+    expect(await logEvent('Exported logs', {
+      targetUserId: 'other', count: 3, format: 'csv', error: 'private', source: 'dashboard',
+    })).toBe(true);
     expect(push).toHaveBeenCalledTimes(1);
-    expect(push.mock.calls[0][0].path).toBe('userLogs/carer1');
+    expect(push).toHaveBeenCalledWith({ path: 'userLogs/carer1' }, {
+      carerId: 'carer1', targetUserId: 'carer1', action: 'Exported logs',
+      level: 'INFO', timestamp: expect.any(Number), count: 3,
+    });
+    expect(localStorage.getItem('dashboardLogs')).toBeNull();
   });
 
-  it('sends only fields the database rules accept', async () => {
-    await logEvent('Exported logs', { targetUserId: 'u1', count: 3, format: 'csv', note: 'x' });
-    const sent = push.mock.calls[0][1];
-    const allowed = ['targetUserId', 'carerId', 'action', 'timestamp', 'level', 'source', 'sessionId', 'count', 'error'];
-    expect(Object.keys(sent).every(k => allowed.includes(k))).toBe(true);
-    expect(sent.count).toBe(3);
-    expect(sent.format).toBeUndefined();
+  it('does not write when signed out or the action is malformed', async () => {
+    expect(await logEvent('x'.repeat(201))).toBe(false);
+    expect(await logEvent({})).toBe(false);
+    getAuth.mockReturnValue({ currentUser: null });
+    expect(await logEvent('Exported logs')).toBe(false);
+    expect(push).not.toHaveBeenCalled();
   });
 
-  it('keeps the extra details in the local backup', async () => {
-    await logEvent('Exported logs', { targetUserId: 'u1', format: 'csv' });
-    const local = JSON.parse(localStorage.getItem('dashboardLogs'));
-    expect(local[0].format).toBe('csv');
+  it('drops invalid counts and never stores failed events on a shared device', async () => {
+    push.mockRejectedValueOnce(new Error('denied'));
+    expect(await logEvent('Exported logs', { count: 'bad' })).toBe(false);
+    expect(push.mock.calls[0][1].count).toBeUndefined();
+    expect(localStorage.getItem('dashboardLogs')).toBeNull();
   });
 });
