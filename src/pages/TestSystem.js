@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Container, Typography, Button, Box, TextField, Paper,
+  Container, Typography, Button, Box, Paper,
   Grid, Card, CardContent, Chip, CircularProgress, Divider
 } from '@mui/material';
 import { ref, push, get } from 'firebase/database';
@@ -14,7 +14,6 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 
 export default function TestSystem() {
   const { currentUser, userRole, isAdmin } = useAuth();
-  const [activityText, setActivityText] = useState('');
   const [dbStatus, setDbStatus] = useState({ status: 'checking', latency: null });
   const [stats, setStats] = useState({ users: null, logs: null, feedback: null });
   const [checking, setChecking] = useState(true);
@@ -64,13 +63,11 @@ export default function TestSystem() {
       await push(ref(db, `${DB_PATHS.USER_LOGS}/${currentUser.uid}`), {
         targetUserId: currentUser.uid,
         carerId: currentUser.uid,
-        action: activityText || 'Test activity',
+        action: 'Test activity',
         timestamp: Date.now(),
         level: 'DEBUG',
-        source: 'dashboard-test',
       });
       toast.success('Activity logged!');
-      setActivityText('');
     } catch {
       toast.error('Error logging activity.');
     }
@@ -173,14 +170,6 @@ export default function TestSystem() {
           Write a test log entry to verify database write permissions.
         </Typography>
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-          <TextField
-            label="Activity description"
-            variant="outlined"
-            size="small"
-            value={activityText}
-            onChange={(e) => setActivityText(e.target.value)}
-            sx={{ flex: 1, minWidth: 200 }}
-          />
           <Button variant="contained" onClick={simulateActivity}>
             Log activity
           </Button>

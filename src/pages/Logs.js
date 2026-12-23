@@ -42,9 +42,12 @@ export default function Logs() {
   useEffect(() => {
     let stop;
     let active = true;
+    let generation = 0;
     const disconnect = onValue(ref(db, '.info/connected'), snap => {
       if (!active) return;
+      const connection = ++generation;
       stop?.();
+      stop = undefined;
       setRows([]);
       setLimit(20);
       if (!snap.val()) {
@@ -53,12 +56,13 @@ export default function Logs() {
       }
       setState('loading');
       stop = subscribeRecentLogs([uid], logs => {
-        if (!active) return;
+        if (!active || connection !== generation) return;
         setRows(activityRows(logs));
         setState('ready');
       }, { perUser: 200, total: 200, onError: () => {
-        if (!active) return;
+        if (!active || connection !== generation) return;
         setRows([]);
+        generation++;
         setState('denied');
       } });
     });
