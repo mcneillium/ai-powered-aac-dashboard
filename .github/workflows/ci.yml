@@ -10,6 +10,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -21,6 +24,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -50,10 +55,21 @@ jobs:
           REACT_APP_FIREBASE_APP_ID: '1:000000000000:web:0000000000000000000000'
         run: npm run build
 
-      - name: Schema parity with the mobile app
-        # src/shared/schema.js is hand-duplicated across two repos and has
-        # already drifted by five paths and four field groups. This step is a
-        # placeholder for the real parity check described in the app repo's
-        # BACKLOG.md item DC-F15 — it needs both repos checked out, so it is
-        # documented here rather than silently omitted.
-        run: echo "TODO — needs a checkout of ai-powered-aac-app; see BACKLOG.md DC-F15"
+      # Review and update this pin for each mobile contract change. No
+      # package installation or code execution from the mobile checkout.
+      - name: Read pinned Voice mobile schema
+        uses: actions/checkout@v4
+        with:
+          repository: mcneillium/ai-powered-aac-app
+          ref: dd4f11238efb32ac0865a14828ba689a815fb20c
+          path: mobile-contract
+          sparse-checkout: /src/shared/schema.js
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check schema parity and verify drift detection
+        env:
+          VOICE_MOBILE_SCHEMA: mobile-contract/src/shared/schema.js
+        run: |
+          node scripts/schema-parity.cjs "$VOICE_MOBILE_SCHEMA"
+          node --test scripts/schema-parity.test.cjs
