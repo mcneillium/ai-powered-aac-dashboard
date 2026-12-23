@@ -1,234 +1,97 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { ref, get, query, orderByChild, limitToLast } from 'firebase/database';
-import { db } from '../firebaseConfig';
-import {
-  Container, Typography, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Paper,
-  Box, Button, Chip, FormControl, InputLabel, Select, MenuItem, Alert
-} from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import DownloadIcon from '@mui/icons-material/Download';
+import React, { useEffect, useState } from 'react';
+import { Alert, Box, Button, Paper, Typography } from '@mui/material';
+import { onValue, ref } from 'firebase/database';
 import { useAuth } from '../contexts/AuthContext';
-import { DB_PATHS, getUserDisplayName, getLogUserId, getLogCarerId } from '../shared/schema';
-import PageSkeleton from '../components/PageSkeleton';
+import { db } from '../firebaseConfig';
+import { subscribeRecentLogs } from '../utils/userLogs';
+import { LOG_ACTIONS } from '../shared/schema';
 
-const PAGE_SIZE = 50;
+// Never display free-form action strings, even from legacy clients.
+// Only these labels and a validated timestamp may reach the CSV.
+const labels = new Map([
+  [LOG_ACTIONS.USER_LOGGED_IN, 'Signed in'],
+  [LOG_ACTIONS.LOGIN_ERROR, 'Sign-in problem'],
+  [LOG_ACTIONS.LOGS_SYNCED, 'Activity synced'],
+]);
+
+export function activityRows(logs) {
+  return logs.filter(({ timestamp }) => Number.isSafeInteger(timestamp)
+    && timestamp > 0 && timestamp <= 8640000000000000)
+    .map(({ id, timestamp, action }) => ({
+      id, time: new Date(timestamp).toISOString(), label: labels.get(action) || 'App event',
+    }));
+}
+
+function download(rows) {
+  const csv = ['Time (UTC),Activity', ...rows.map(row => [row.time, row.label].join(','))].join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'voice-activity.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export default function Logs() {
-  const { currentUser, isAdmin, loading: authLoading } = useAuth();
-  const [allUsers, setAllUsers] = useState([]);
-  const [logs, setLogs] = useState([]);
-  const [linkedUserIds, setLinkedUserIds] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [actionFilter, setActionFilter] = useState('');
-  const [levelFilter, setLevelFilter] = useState('all');
-  const [displayCount, setDisplayCount] = useState(PAGE_SIZE);
+  const { currentUser: { uid } } = useAuth();
+  const [rows, setRows] = useState([]);
+  const [state, setState] = useState('loading');
+  const [retry, setRetry] = useState(0);
+  const [limit, setLimit] = useState(20);
 
   useEffect(() => {
-    get(ref(db, DB_PATHS.USERS)).then(snap => {
-      const data = snap.val() || {};
-      setAllUsers(Object.entries(data).map(([id, v]) => ({ id, ...v })));
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (isAdmin || authLoading || !currentUser) return;
-    get(ref(db, DB_PATHS.USERS))
-      .then(snap => {
-        const data = snap.val() || {};
-        const linked = Object.entries(data)
-          .filter(([, u]) => u.caregiverId === currentUser.uid)
-          .map(([id]) => id);
-        setLinkedUserIds(linked);
-      })
-      .catch(() => setLinkedUserIds([]));
-  }, [currentUser, isAdmin, authLoading]);
-
-  const userNameMap = useMemo(() => {
-    const map = {};
-    allUsers.forEach(u => { map[u.id] = getUserDisplayName(u); });
-    return map;
-  }, [allUsers]);
-
-  const actionTypes = useMemo(() => {
-    const set = new Set(logs.map(l => l.action).filter(Boolean));
-    return Array.from(set).sort();
-  }, [logs]);
-
-  const fetchLogs = useCallback(() => {
-    if (!isAdmin && (authLoading || !currentUser)) return;
-    setLoading(true);
-    setError(null);
-
-    const logsQuery = query(
-      ref(db, DB_PATHS.USER_LOGS),
-      orderByChild('timestamp'),
-      limitToLast(500)
-    );
-
-    get(logsQuery)
-      .then(snap => {
-        let arr = Object.entries(snap.val() || {})
-          .map(([id, log]) => ({ id, ...log }))
-          .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        if (!isAdmin) {
-          arr = arr.filter(l => {
-            const uid = getLogUserId(l);
-            return uid && linkedUserIds.includes(uid);
-          });
-        }
-        setLogs(arr);
-      })
-      .catch(() => {
-        setLogs([]);
-        setError('Failed to load logs.');
-      })
-      .finally(() => setLoading(false));
-  }, [isAdmin, authLoading, currentUser, linkedUserIds]);
-
-  useEffect(() => {
-    fetchLogs();
-  }, [fetchLogs]);
-
-  const filteredLogs = useMemo(() => {
-    return logs.filter(l => {
-      if (actionFilter && l.action !== actionFilter) return false;
-      if (levelFilter !== 'all' && l.level !== levelFilter) return false;
-      return true;
+    let stop;
+    let active = true;
+    const disconnect = onValue(ref(db, '.info/connected'), snap => {
+      if (!active) return;
+      stop?.();
+      setRows([]);
+      setLimit(20);
+      if (!snap.val()) {
+        setState('offline');
+        return;
+      }
+      setState('loading');
+      stop = subscribeRecentLogs([uid], logs => {
+        if (!active) return;
+        setRows(activityRows(logs));
+        setState('ready');
+      }, { perUser: 200, total: 200, onError: () => {
+        if (!active) return;
+        setRows([]);
+        setState('denied');
+      } });
     });
-  }, [logs, actionFilter, levelFilter]);
-
-  const visibleLogs = useMemo(
-    () => filteredLogs.slice(0, displayCount),
-    [filteredLogs, displayCount]
-  );
-
-  const hasMore = displayCount < filteredLogs.length;
-
-  const handleExport = useCallback(() => {
-    const headers = ['Timestamp', 'User', 'Caregiver', 'Action', 'Level', 'Session'];
-    const rows = filteredLogs.map(l => [
-      l.timestamp ? new Date(l.timestamp).toISOString() : '',
-      getLogUserId(l) || '',
-      getLogCarerId(l) || '',
-      l.action || '',
-      l.level || '',
-      l.sessionId || ''
-    ]);
-    const csv = [headers, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `aac-logs-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [filteredLogs]);
-
-  if ((authLoading && !isAdmin) || loading) return <PageSkeleton />;
+    return () => { active = false; stop?.(); disconnect(); };
+  }, [uid, retry]);
 
   return (
-    <Container maxWidth="xl" sx={{ py: 4 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
-        <Typography variant="h4">User Logs</Typography>
-        <Box>
-          <Button onClick={handleExport} startIcon={<DownloadIcon />} sx={{ mr: 1 }}>
-            Export CSV
-          </Button>
-          <Button onClick={fetchLogs} startIcon={<RefreshIcon />} disabled={loading}>
-            Refresh
-          </Button>
-        </Box>
-      </Box>
-
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-
-      <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
-        <FormControl sx={{ minWidth: 200 }} size="small">
-          <InputLabel>Action Type</InputLabel>
-          <Select value={actionFilter} label="Action Type" onChange={e => setActionFilter(e.target.value)}>
-            <MenuItem value="">All Actions</MenuItem>
-            {actionTypes.map(a => <MenuItem key={a} value={a}>{a}</MenuItem>)}
-          </Select>
-        </FormControl>
-        <FormControl sx={{ minWidth: 150 }} size="small">
-          <InputLabel>Level</InputLabel>
-          <Select value={levelFilter} label="Level" onChange={e => setLevelFilter(e.target.value)}>
-            <MenuItem value="all">All Levels</MenuItem>
-            <MenuItem value="DEBUG">Debug</MenuItem>
-            <MenuItem value="INFO">Info</MenuItem>
-            <MenuItem value="WARN">Warning</MenuItem>
-            <MenuItem value="ERROR">Error</MenuItem>
-          </Select>
-        </FormControl>
-      </Box>
-
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Showing {visibleLogs.length} of {filteredLogs.length} logs
+    <>
+      <Typography variant="h4" component="h1" gutterBottom>My app activity</Typography>
+      <Typography color="text.secondary">
+        Up to 200 recent events for your account. Messages and words are excluded.
+        Gaps can happen while offline and do not indicate how someone is doing.
       </Typography>
-
-      <TableContainer component={Paper}>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell><strong>User</strong></TableCell>
-              <TableCell><strong>Caregiver</strong></TableCell>
-              <TableCell><strong>Action</strong></TableCell>
-              <TableCell><strong>Level</strong></TableCell>
-              <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}><strong>Session</strong></TableCell>
-              <TableCell><strong>Timestamp</strong></TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {visibleLogs.length > 0 ? (
-              visibleLogs.map(log => {
-                const uid = getLogUserId(log);
-                const cid = getLogCarerId(log);
-                return (
-                  <TableRow key={log.id}>
-                    <TableCell>{uid ? (userNameMap[uid] || uid.slice(0, 8)) : 'N/A'}</TableCell>
-                    <TableCell>{cid ? (userNameMap[cid] || cid.slice(0, 8)) : '-'}</TableCell>
-                    <TableCell><Chip label={log.action} size="small" /></TableCell>
-                    <TableCell>
-                      <Chip
-                        label={log.level || 'INFO'}
-                        size="small"
-                        color={
-                          log.level === 'ERROR' ? 'error' :
-                          log.level === 'WARN' ? 'warning' :
-                          log.level === 'DEBUG' ? 'default' : 'info'
-                        }
-                      />
-                    </TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace', fontSize: 12, display: { xs: 'none', md: 'table-cell' } }}>
-                      {log.sessionId ? log.sessionId.slice(0, 12) : '-'}
-                    </TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                      {log.timestamp ? new Date(log.timestamp).toLocaleString() : 'N/A'}
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            ) : (
-              <TableRow>
-                <TableCell colSpan={6} align="center">No logs found.</TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
-
-      {hasMore && (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2 }}>
-          <Button
-            variant="outlined"
-            onClick={() => setDisplayCount(prev => prev + PAGE_SIZE)}
-          >
-            Load more ({filteredLogs.length - displayCount} remaining)
-          </Button>
-        </Box>
-      )}
-    </Container>
+      <Box role="status" sx={{ my: 2 }}>
+        {state === 'loading' && 'Loading activity…'}
+        {state === 'offline' && 'Waiting for a connection. Activity will refresh automatically.'}
+        {state === 'denied' && <Alert severity="error">Cannot read your activity. Check account access.</Alert>}
+        {state === 'ready' && (rows.length ? 'Showing ' + Math.min(limit, rows.length) + ' of ' + rows.length : 'No events available.')}
+      </Box>
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 3 }}>
+        <Button variant="contained" disabled={!rows.length} onClick={() => download(rows)}>Download all listed events (CSV)</Button>
+        <Button variant="outlined" onClick={() => setRetry(n => n + 1)}>Refresh</Button>
+      </Box>
+      {rows.length > 0 && <Paper component="ol" variant="outlined" sx={{ p: 0, listStyle: 'none' }}>
+        {rows.slice(0, limit).map(({ id, label, time }) => (
+          <Box component="li" key={id} sx={{ p: 2, display: 'flex', flexWrap: 'wrap', gap: 1,
+            justifyContent: 'space-between', '& + li': { borderTop: 1, borderColor: 'divider' } }}>
+            <strong>{label}</strong>
+            <time dateTime={time}>{new Date(time).toLocaleString()}</time>
+          </Box>
+        ))}
+      </Paper>}
+      {rows.length > limit && <Button onClick={() => setLimit(n => n + 20)}>Show more</Button>}
+    </>
   );
 }

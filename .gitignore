@@ -29,3 +29,6 @@ credentials/**/*serviceAccount*.json
 *serviceAccountKey*.json
 serviceAccountKey.json
 *.json.bak
+
+/.playwright-cli/
+/output/playwright/
