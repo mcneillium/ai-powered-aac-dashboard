@@ -10,7 +10,13 @@ test('retired endpoint has no Admin SDK dependency or request access', () => {
     exports,
     require(name) {
       assert.equal(name, 'firebase-functions/v2/https');
-      return { onRequest: handler => handler };
+      return {
+        onRequest(options, handler) {
+          assert.equal(options.invoker, 'private');
+          assert.equal(options.region, 'us-central1');
+          return handler;
+        },
+      };
     },
   });
   let ended = false;
