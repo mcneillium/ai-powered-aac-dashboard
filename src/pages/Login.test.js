@@ -25,3 +25,11 @@ test('renders login form and allows user input without exposing error details', 
   expect(await screen.findByRole('alert')).toHaveTextContent('Check your connection');
   expect(screen.queryByText('private error')).toBeNull();
 });
+
+test('sign-in offers local account guidance without pointing at unpublished pages', () => {
+  useAuth.mockReturnValue({ signIn: jest.fn() });
+  render(<MemoryRouter><Login /></MemoryRouter>);
+  expect(screen.getByText('Privacy on this dashboard')).toBeInTheDocument();
+  expect(screen.getByText('How to delete your account')).toBeInTheDocument();
+  expect(document.querySelector('a[href="/privacy.html"],a[href="/delete-account.html"]')).toBeNull();
+});

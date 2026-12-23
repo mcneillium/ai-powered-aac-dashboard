@@ -1,3 +1,4 @@
+import AccountHelp from './AccountHelp';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Box, Button, Container, Typography } from '@mui/material';
@@ -29,6 +30,7 @@ export default function Layout({ children }) {
       </Box>
       {error && <Alert severity="error">You are still signed in. Try signing out again.</Alert>}
       <Box component="main">{children}</Box>
+      <AccountHelp />
     </Container>
   );
 }

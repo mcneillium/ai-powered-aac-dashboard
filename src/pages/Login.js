@@ -1,3 +1,4 @@
+import AccountHelp from '../components/AccountHelp';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { sendPasswordResetEmail } from 'firebase/auth';
@@ -142,11 +143,8 @@ export default function Login() {
 
         <Typography variant="body2" color="text.secondary" sx={{ mt: 3 }}>
           Sign in with your existing Voice account to see your own app activity.
-          Your messages stay private.
         </Typography>
-        <Typography variant="body2" sx={{ mt: 2 }}>
-          <a href="/privacy.html">Privacy</a> · <a href="/delete-account.html">Delete account</a>
-        </Typography>
+        <AccountHelp />
       </Paper>
     </Box>
   );
